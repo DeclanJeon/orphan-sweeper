@@ -1,4 +1,14 @@
-# orphan-sweeper
+<p align="center">
+  <img src="assets/banner.png" alt="orphan-sweeper" width="100%">
+</p>
+
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-f5a623" alt="License: MIT"></a>
+  <img src="https://img.shields.io/badge/python-3.11%2B-3776AB" alt="Python 3.11+">
+  <img src="https://img.shields.io/badge/platform-linux%20%2B%20systemd-2b343f" alt="Linux + systemd">
+  <img src="https://img.shields.io/badge/dependencies-0-3c8f5a" alt="Zero dependencies">
+  <img src="https://img.shields.io/badge/root%20권한-불필요-2b343f" alt="No root required">
+</p>
 
 > 에이전트와 개발 서버가 남긴 잔해를, **확실한 증거가 있을 때만** 정리하는 systemd 타이머.
 
@@ -166,6 +176,26 @@ snapshot ×3 (6초 간격)
 
 표준 라이브러리만 사용하며, 읽는 것은 `/proc`과 `/proc/net/{tcp,tcp6}` 뿐이다.
 네트워크 요청, 파일 삭제, 설정 변경은 하지 않는다.
+
+## 저장소 자산
+
+| 파일 | 쓰임 |
+|---|---|
+| `assets/banner.svg` | 배너 원본(벡터) — 텍스트·색을 고칠 때는 이 파일을 수정한다 |
+| `assets/banner.png` | README 상단 배너 (2560×640, SVG를 2배로 렌더링) |
+| `assets/icon.png` | 저장소 아바타·소셜 프리뷰용 512×512 |
+| `assets/icon-small.png` | 128×128 |
+
+배너 PNG 재생성 (SVG 수정 후):
+
+```bash
+# Chrome/Chromium으로 2배 해상도 렌더링 → 2560×640
+printf '<style>html,body{margin:0;background:#0d1116}img{display:block;width:1280px;height:320px}</style><img src="%s">' \
+  "$PWD/assets/banner.svg" > /tmp/banner.html
+
+chrome --headless=new --hide-scrollbars --force-device-scale-factor=2 \
+  --window-size=1280,320 --screenshot=assets/banner.png file:///tmp/banner.html
+```
 
 ## 라이선스
 

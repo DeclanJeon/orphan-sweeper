@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="320" viewBox="0 0 1280 320" role="img" aria-label="orphan-sweeper — safe cleanup for orphaned agent processes">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#151a20"/>
+      <stop offset="0.55" stop-color="#11161b"/>
+      <stop offset="1" stop-color="#0d1116"/>
+    </linearGradient>
+    <linearGradient id="amber" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f7b955"/>
+      <stop offset="1" stop-color="#e08c1c"/>
+    </linearGradient>
+    <pattern id="dots" width="26" height="26" patternUnits="userSpaceOnUse">
+      <circle cx="1.5" cy="1.5" r="1.5" fill="#2a323c"/>
+    </pattern>
+    <clipPath id="frame">
+      <rect x="0" y="0" width="1280" height="320" rx="18"/>
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#frame)">
+    <rect width="1280" height="320" fill="url(#bg)"/>
+    <rect width="1280" height="320" fill="url(#dots)" opacity="0.55"/>
+    <circle cx="1090" cy="60" r="220" fill="#f5a623" opacity="0.05"/>
+    <circle cx="1090" cy="60" r="220" fill="none" stroke="#f5a623" stroke-opacity="0.08"/>
+
+    <!-- 프로세스 트리 -->
+    <g fill="none" stroke="#39424e" stroke-width="2" stroke-linecap="round">
+      <path d="M846 118 V 132 H 918"/>
+      <path d="M846 132 V 176 H 918"/>
+      <path d="M846 132 V 220 H 918"/>
+    </g>
+    <circle cx="846" cy="118" r="7" fill="#5b6674"/>
+    <circle cx="930" cy="132" r="6.5" fill="#5b6674"/>
+    <circle cx="930" cy="176" r="6.5" fill="#5b6674"/>
+    <circle cx="930" cy="220" r="6.5" fill="#5b6674" opacity="0.35"/>
+
+    <!-- 쓸려나가는 흔적 + 브룸 -->
+    <path d="M886 246 Q 946 274 1024 250" fill="none" stroke="#f5a623" stroke-width="3"
+          stroke-linecap="round" stroke-dasharray="7 9" opacity="0.45"/>
+    <circle cx="984" cy="252" r="3" fill="#f5a623" opacity="0.5"/>
+    <circle cx="1012" cy="243" r="2.2" fill="#f5a623" opacity="0.35"/>
+    <circle cx="958" cy="245" r="2" fill="#f5a623" opacity="0.3"/>
+
+    <g transform="rotate(34 1058 196)">
+      <rect x="1053" y="66" width="10" height="110" rx="5" fill="#ece7dc"/>
+      <rect x="1040" y="168" width="36" height="13" rx="6.5" fill="url(#amber)"/>
+      <path d="M1040 181 H 1076 L 1088 240 H 1028 Z" fill="url(#amber)" opacity="0.9"/>
+      <g stroke="#12171d" stroke-width="2" opacity="0.45">
+        <path d="M1047 183 L 1045 240"/>
+        <path d="M1056 183 L 1055 240"/>
+        <path d="M1065 183 L 1066 240"/>
+        <path d="M1073 183 L 1076 240"/>
+      </g>
+    </g>
+
+    <!-- 텍스트 -->
+    <text x="64" y="146" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace"
+          font-size="52" font-weight="700" fill="#f4f6f9" letter-spacing="-1">orphan-sweeper</text>
+    <text x="66" y="184" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans KR', Helvetica, Arial, sans-serif"
+          font-size="19" fill="#98a3b1">방치된 에이전트 · 개발 서버 프로세스를 안전하게 정리하는 systemd 타이머</text>
+
+    <!-- 칩 -->
+    <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans KR', Helvetica, Arial, sans-serif"
+       font-size="13.5" fill="#9aa5b3">
+      <rect x="64" y="232" width="126" height="30" rx="15" fill="#1b222b" stroke="#2b343f"/>
+      <text x="80" y="252">외부 의존성 0</text>
+      <rect x="200" y="232" width="118" height="30" rx="15" fill="#1b222b" stroke="#2b343f"/>
+      <text x="216" y="252">안전 게이트 7</text>
+      <rect x="328" y="232" width="134" height="30" rx="15" fill="#1b222b" stroke="#2b343f"/>
+      <text x="344" y="252">2시간마다 자동</text>
+      <rect x="472" y="232" width="132" height="30" rx="15" fill="#1b222b" stroke="#2b343f"/>
+      <text x="488" y="252">root 권한 불필요</text>
+    </g>
+  </g>
+
+  <rect x="0.5" y="0.5" width="1279" height="319" rx="18" fill="none" stroke="#2b343f"/>
+</svg>
