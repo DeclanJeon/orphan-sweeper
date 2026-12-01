@@ -4,11 +4,13 @@
 [general]
 mode = "kill"                 # kill = 종료까지 수행, report = 보고만
 min_age_minutes = 60          # 이보다 젊은 프로세스는 절대 건드리지 않는다
-idle_sample_seconds = 6       # CPU 사용량을 두 번 재서 이 간격 동안 0이어야 유휴
+idle_sample_seconds = 6       # CPU 사용량 샘플 간격
+idle_samples = 3              # 샘플 횟수 (3회 모두 증가 0이어야 유휴 — 주기적 rebuild 오탐 방지)
 grace_seconds = 5             # SIGTERM 후 SIGKILL까지 대기
 min_rss_mb = 1                # 이보다 작은 프로세스는 무시 (노이즈 제거)
 max_kills_per_run = 200       # 규칙이 깨졌을 때 대량 학살 방지용 상한
 log_dir = "logs"
+log_max_bytes = 1048576       # 로그가 1MB를 넘으면 sweeper.log.1로 회전
 
 [thresholds]
 max_cpu_ratio = 0.01          # 경과 대비 누적 CPU 비율 상한 (1%)
@@ -59,6 +61,18 @@ patterns = [
   '-m http\.server',
   'vitest',
   'jest',
+
+  # 2026-12-01 실측으로 빠져 있던 것을 보강:
+  #  · 고아 pytest (부모가 죽고 27분 잔존하던 것)
+  #  · 브라우저 에이전트 chrome (843MB, --user-data-dir=/…/.browser-agent-*)
+  #  · python 워커 스크립트 (qa5_worker.py, 1.5일 유휴)
+  # 일반 크롬/일반 pytest는 게이트 1(고아)·게이트 6(tty)에서 걸러진다.
+  'pytest',
+  'unittest',
+  'browser-agent',
+  'browser-profile',
+  '--headless',
+  '[a-z0-9_]+_worker\.py',
 ]
 
 # ── 절대 건드리지 않는 것 ──────────────────────────────────────────

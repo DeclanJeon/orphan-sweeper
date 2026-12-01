@@ -92,6 +92,17 @@ def read_rss_kb(pid: int) -> int:
     return 0
 
 
+def read_swap_kb(pid: int) -> int:
+    """스왑에 밀려나 있는 크기. 실제 회수량은 RSS보다 이게 중요하다."""
+    try:
+        for line in (PROC / str(pid) / "status").read_text().splitlines():
+            if line.startswith("VmSwap:"):
+                return int(line.split()[1])
+    except (FileNotFoundError, ProcessLookupError, PermissionError):
+        pass
+    return 0
+
+
 def read_uid(pid: int) -> int | None:
     try:
         text = (PROC / str(pid) / "status").read_text()
@@ -167,6 +178,7 @@ def snapshot() -> dict[int, dict]:
             "comm": read_comm(pid),
             "cmdline": read_cmdline(pid),
             "rss_kb": read_rss_kb(pid),
+            "swap_kb": read_swap_kb(pid),
             "cgroup": read_cgroup(pid),
             "ticks": st["utime"] + st["stime"],
             "age": max(0.0, now - (btime + st["starttime"] / CLK_TCK)),
@@ -223,7 +235,20 @@ def classify(info: dict, cfg: dict) -> tuple[bool, str]:
     return False, "분류 대상 아님"
 
 
-def evaluate(snap: dict[int, dict], snap2: dict[int, dict], cfg: dict, me: int) -> list[dict]:
+def safe_to_kill_basic(info: dict, my_uid: int) -> bool:
+    """자손을 함께 종료할 때 최소한의 안전 검사 (분류는 안 본다)."""
+    if re.search(r"\.service(\s|$)", info["cgroup"]):
+        return False
+    if info.get("tty_nr", 0) != 0:
+        return False
+    if read_uid(info["pid"]) != my_uid:
+        return False
+    return True
+
+
+def evaluate(snaps: list[dict], cfg: dict, me: int) -> list[dict]:
+    """snaps[0] 기준 평가 + 모든 스냅샷에서 CPU 증가가 0이어야 유효."""
+    snap = snaps[0]
     g = cfg["general"]
     th = cfg["thresholds"]
     sd = systemd_user_pid(snap)
@@ -243,28 +268,25 @@ def evaluate(snap: dict[int, dict], snap2: dict[int, dict], cfg: dict, me: int) 
             continue
         # 2) 분류 판정
         ok, why = classify(info, cfg)
-        if not ok or why.startswith("protected"):
+        if not ok:
             continue
         # 5) 보호: systemd 유닛이 관리하는 프로세스는 절대 건드리지 않는다
-        if re.search(r"\.service(\s|$)", info["cgroup"]):
+        if not safe_to_kill_basic(info, my_uid):
             continue
-        if read_uid(pid) != my_uid:
-            continue
-        # 6) 터미널에 붙어 있으면(= 사용자가 볼 수 있다) 건드리지 않는다
-        if info.get("tty_nr", 0) != 0:
-            continue
-        # 7) 지금 누군가와 통신 중이면 건드리지 않는다
+        # 6) 지금 누군가와 통신 중이면 건드리지 않는다
         if holds_established(pid, busy):
             continue
         # 나이 / 크기
         if info["age"] < min_age or info["rss_kb"] < min_rss:
             continue
-        # 3) 실측 유휴: 두 스냅샷 사이 CPU 증가 0
-        later = snap2.get(pid)
-        if later is None:
-            continue
-        idle_delta = later["ticks"] - info["ticks"]
-        if idle_delta > 0:
+        # 3) 실측 유휴: 모든 샘플 구간에서 CPU 증가 0
+        idle = True
+        for later_snap in snaps[1:]:
+            later = later_snap.get(pid)
+            if later is None or later["ticks"] != info["ticks"]:
+                idle = False
+                break
+        if not idle:
             continue
         # 4) 누적 CPU 비율
         ratio = info["ticks"] / CLK_TCK / max(info["age"], 1)
@@ -274,12 +296,14 @@ def evaluate(snap: dict[int, dict], snap2: dict[int, dict], cfg: dict, me: int) 
             {
                 "pid": pid,
                 "comm": info["comm"],
+                "starttime": info["starttime"],
                 "age_min": round(info["age"] / 60, 1),
                 "rss_mb": round(info["rss_kb"] / 1024, 1),
+                "swap_mb": round(info["swap_kb"] / 1024, 1),
                 "cpu_pct": round(ratio * 100, 2),
                 "match": why,
                 "cmd": info["cmdline"][:160],
-                "score": info["rss_kb"],
+                "score": info["rss_kb"] + info["swap_kb"],
             }
         )
     found.sort(key=lambda x: -x["score"])
@@ -287,9 +311,22 @@ def evaluate(snap: dict[int, dict], snap2: dict[int, dict], cfg: dict, me: int) 
 
 
 # ── 실행 ──────────────────────────────────────────────────────────
-def kill_tree(pid: int, cfg: dict) -> tuple[bool, str]:
+def kill_tree(pid: int, cfg: dict, expected_starttime: int | None = None) -> tuple[bool, str]:
+    """victim 트리를 종료한다. PID 재사용과 자손 범위를 먼저 검증한다."""
+    st = read_stat(pid)
+    if st is None:
+        return False, "이미 사라짐"
+    if expected_starttime is not None and st["starttime"] != expected_starttime:
+        # 평가 후 사이에 PID가 재사용됨 → 엉뚱한 프로세스를 죽일 뻔했다
+        return False, "PID 재사용 감지 — 중단"
+
     snap = snapshot()
-    victims = descendants(pid, snap) | {pid}
+    my_uid = os.getuid()
+    all_kids = descendants(pid, snap)
+    kids = {c for c in all_kids if safe_to_kill_basic(snap[c], my_uid)}
+    skipped = len(all_kids) - len(kids)
+    victims = kids | {pid}
+
     for v in victims:
         try:
             os.kill(v, signal.SIGTERM)
@@ -306,7 +343,8 @@ def kill_tree(pid: int, cfg: dict) -> tuple[bool, str]:
             pass
     time.sleep(0.5)
     left = [v for v in victims if (PROC / str(v)).exists()]
-    return not left, f"{len(victims)} procs, 잔존 {len(left)}"
+    note = f", 보호로 제외 {skipped}" if skipped else ""
+    return not left, f"{len(victims)} procs 잔존 {len(left)}{note}"
 
 
 def main() -> int:
@@ -328,16 +366,18 @@ def main() -> int:
     me = os.getpid()
 
     t0 = time.time()
-    snap1 = snapshot()
-    time.sleep(cfg["general"]["idle_sample_seconds"])
-    snap2 = snapshot()
-    cands = evaluate(snap1, snap2, cfg, me)
+    n_samples = max(2, int(cfg["general"].get("idle_samples", 3)))
+    snaps = [snapshot()]
+    for _ in range(n_samples - 1):
+        time.sleep(cfg["general"]["idle_sample_seconds"])
+        snaps.append(snapshot())
+    cands = evaluate(snaps, cfg, me)
 
     started = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     results = []
     if mode == "kill":
         for c in cands:
-            ok, detail = kill_tree(c["pid"], cfg)
+            ok, detail = kill_tree(c["pid"], cfg, c.get("starttime"))
             c["killed"] = ok
             c["detail"] = detail
             results.append(c)
@@ -347,14 +387,19 @@ def main() -> int:
             c["detail"] = "report-only"
             results.append(c)
 
-    freed = sum(c["rss_mb"] for c in results if c["killed"])
+    freed_rss = sum(c["rss_mb"] for c in results if c["killed"])
+    freed_swap = sum(c["swap_mb"] for c in results if c["killed"])
+    freed = freed_rss + freed_swap
     summary = {
         "started": started,
         "mode": mode,
+        "samples": n_samples,
         "elapsed_s": round(time.time() - t0, 1),
         "candidates": len(cands),
         "killed": sum(1 for c in results if c["killed"]),
         "freed_mb": round(freed, 1),
+        "freed_rss_mb": round(freed_rss, 1),
+        "freed_swap_mb": round(freed_swap, 1),
         "items": results,
     }
 
@@ -362,17 +407,26 @@ def main() -> int:
     log_dir = args.config.parent / cfg["general"]["log_dir"]
     log_dir.mkdir(parents=True, exist_ok=True)
     day = datetime.now().strftime("%Y-%m-%d")
-    with (log_dir / f"sweeper-{day}.log").open("a", encoding="utf-8") as f:
+    log_file = log_dir / f"sweeper-{day}.log"
+    max_bytes = int(cfg["general"].get("log_max_bytes", 1_048_576))
+    if log_file.exists() and log_file.stat().st_size > max_bytes:
+        rotated = log_dir / "sweeper.log.1"
+        rotated.unlink(missing_ok=True)
+        log_file.rename(rotated)
+    with log_file.open("a", encoding="utf-8") as f:
         if not results:
             f.write(f"{started} mode={mode} 후보 0개 (정상)\n")
         for c in results:
             f.write(
                 f"{started} mode={mode} pid={c['pid']} {c['comm']} "
-                f"age={c['age_min']}m rss={c['rss_mb']}MB "
+                f"age={c['age_min']}m rss={c['rss_mb']}MB swap={c['swap_mb']}MB "
                 f"{'KILLED' if c['killed'] else 'REPORT'} ({c['detail']}) "
                 f"match={c['match']} cmd={c['cmd'][:100]}\n"
             )
-        f.write(f"{started} 요약: 후보 {summary['candidates']} / 종료 {summary['killed']} / 회수 {summary['freed_mb']}MB\n")
+        f.write(
+            f"{started} 요약: 후보 {summary['candidates']} / 종료 {summary['killed']} / "
+            f"회수 {summary['freed_mb']}MB (RSS {summary['freed_rss_mb']} + 스왑 {summary['freed_swap_mb']})\n"
+        )
     with (log_dir / "history.jsonl").open("a", encoding="utf-8") as f:
         f.write(json.dumps(summary, ensure_ascii=False) + "\n")
 
@@ -386,10 +440,11 @@ def main() -> int:
             face = "종료" if c["killed"] else "보고"
             print(
                 f"  [{face}] pid={c['pid']:<8} {c['comm']:<12} "
-                f"age={c['age_min']:>7}m rss={c['rss_mb']:>7}MB cpu={c['cpu_pct']}%"
+                f"age={c['age_min']:>7}m rss={c['rss_mb']:>7}MB swap={c['swap_mb']:>6}MB cpu={c['cpu_pct']}%"
             )
             print(f"          {c['cmd'][:120]}")
-        print(f"  → 종료 {summary['killed']}개 / 메모리 {summary['freed_mb']}MB 회수 / {summary['elapsed_s']}s")
+        print(f"  → 종료 {summary['killed']}개 / 회수 {summary['freed_mb']}MB "
+              f"(RSS {summary['freed_rss_mb']} + 스왑 {summary['freed_swap_mb']}) / {summary['elapsed_s']}s")
     return 0
 
 

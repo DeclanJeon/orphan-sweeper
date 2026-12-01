@@ -69,8 +69,10 @@ def main() -> int:
     test_cfg = Path(tmpdir) / "config.toml"
     text = cfg.read_text(encoding="utf-8")
     text = text.replace("min_age_minutes = 60", "min_age_minutes = 0")
-    text = text.replace('mode = "kill"', 'mode = "kill"')
     text = text.replace('log_dir = "logs"', f'log_dir = "{tmpdir}/logs"')
+    # 테스트가 실제 시스템 프로세스를 평가·종료하지 않도록 [targets]를 테스트 전용으로 교체
+    start, end = text.index("[targets]"), text.index("[protect]")
+    text = text[:start] + "[targets]\npatterns = ['fake-workspace-mcp']\n\n" + text[end:]
     test_cfg.write_text(text, encoding="utf-8")
 
     a, _ = spawn("fake-workspace-mcp", detached=True)
@@ -110,6 +112,13 @@ def main() -> int:
         checks.append(("B는 살아남음", pid_alive(b)))
         checks.append(("C는 살아남음", pid_alive(c)))
         checks.append(("로그 파일 생성", (Path(tmpdir) / "logs" / "history.jsonl").exists()))
+        checks.append(("대상이 테스트 프로세스로 한정됨", set(killed_pids) == {a}))
+        checks.append(
+            (
+                "회수량에 스왑 포함",
+                res["freed_mb"] == round(res["freed_rss_mb"] + res["freed_swap_mb"], 1),
+            )
+        )
 
         # 멱등성: 이미 지운 뒤 다시 돌려도 후보 0
         print("  · 멱등성 재실행", flush=True)
@@ -120,6 +129,34 @@ def main() -> int:
         )
         again = json.loads(out.stdout)
         checks.append(("재실행 시 A 재검출 없음", a not in {i["pid"] for i in again["items"]}))
+
+        # PID 재사용 방어: starttime이 다른(= 다른 프로세스) 경우 종료하지 않는다
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location("sw", SWEEPER)
+        sw = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(sw)
+        cfg_obj = __import__("tomllib").loads(test_cfg.read_text(encoding="utf-8"))
+        target, tproc = spawn("fake-workspace-mcp", detached=False)
+        time.sleep(0.2)
+        ok, detail = sw.kill_tree(target, cfg_obj, expected_starttime=1)
+        checks.append(("PID 재사용 감지 시 종료 거부", (not ok) and pid_alive(target)))
+        reap(target)
+        try:
+            tproc.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            tproc.kill()
+
+        # 로그 회전: 1MB 넘는 로그를 두고 돌리면 .1로 밀려야 한다
+        logdir = Path(tmpdir) / "logs"
+        big = logdir / f"sweeper-{time.strftime('%Y-%m-%d')}.log"
+        big.write_text("x" * (2 * 1024 * 1024), encoding="utf-8")
+        subprocess.run(
+            [sys.executable, str(SWEEPER), "--config", str(test_cfg),
+             "--min-rss", "0", "--min-age", "0", "--json", "--dry-run"],
+            capture_output=True, text=True, timeout=60,
+        )
+        checks.append(("1MB 초과 로그 회전", (logdir / "sweeper.log.1").exists()))
     finally:
         for p in (a, b, c):
             reap(p)

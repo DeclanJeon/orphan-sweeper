@@ -65,9 +65,9 @@ systemctl --user restart "$TIMER" >/dev/null 2>&1 || true
 # ── 검증 ─────────────────────────────────────────────────────────
 echo
 echo "검증"
-systemctl --user is-enabled "$TIMER" | sed 's/^/  타이머 enabled: /'
-systemctl --user is-active  "$TIMER" | sed 's/^/  타이머 active : /'
-systemctl --user list-timers "$TIMER" --no-pager 2>/dev/null | sed -n '2p' | sed 's/^/  다음 실행: /'
+systemctl --user is-enabled "$TIMER" 2>/dev/null | sed 's/^/  타이머 enabled: /' || true
+systemctl --user is-active  "$TIMER" 2>/dev/null | sed 's/^/  타이머 active : /' || true
+systemctl --user list-timers "$TIMER" --no-pager 2>/dev/null | sed -n '2p' | sed 's/^/  다음 실행: /' || true
 
 echo
 echo "지금 한 번 실제로 돌려봅니다 (기본은 보고만 하려면 config.toml mode=report)"

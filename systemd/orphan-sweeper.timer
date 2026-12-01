@@ -3,8 +3,9 @@ Description=orphan-sweeper 정기 실행 (매일 04:30 + 부팅 10분 후)
 Documentation=file://@PROJECT@/README.md
 
 [Timer]
-# 하루 한 번, 새벽에
-OnCalendar=*-*-* 04:30:00
+# 2시간마다 (:15분) — 실행 비용이 12초라 부담이 없고,
+# 하루 1회였을 때 “04:30 이후 생긴 고아가 24시간 방치”되던 문제를 없앤다.
+OnCalendar=*-*-* 00/2:15:00
 # 크래시/재부팅 직후 남은 잔해도 잡는다
 OnBootSec=10min
 Persistent=true
