@@ -1,0 +1,92 @@
+# orphan-sweeper 정책 설정
+# 여기 값을 바꾸면 다음 타이머 실행부터 적용된다. (재설치 불필요)
+
+[general]
+mode = "kill"                 # kill = 종료까지 수행, report = 보고만
+min_age_minutes = 60          # 이보다 젊은 프로세스는 절대 건드리지 않는다
+idle_sample_seconds = 6       # CPU 사용량을 두 번 재서 이 간격 동안 0이어야 유휴
+grace_seconds = 5             # SIGTERM 후 SIGKILL까지 대기
+min_rss_mb = 1                # 이보다 작은 프로세스는 무시 (노이즈 제거)
+max_kills_per_run = 200       # 규칙이 깨졌을 때 대량 학살 방지용 상한
+log_dir = "logs"
+
+[thresholds]
+max_cpu_ratio = 0.01          # 경과 대비 누적 CPU 비율 상한 (1%)
+                              # 장기 실행이라 누적이 커도 이 비율을 넘으면 "일하는 중"으로 본다
+
+# ── 청소 대상 분류 ────────────────────────────────────────────────
+# 아래 패턴 중 하나라도 cmdline에 걸려야 후보가 된다.
+# 그냥 "모든 고아 프로세스"를 잡지 않는 이유: VPN 데몬·DB·시스템 에이전트까지 죽는다.
+[targets]
+patterns = [
+  # 에이전트 CLI 본체
+  '(^|/)pi( |$)',
+  '(^|/)free-pi( |$)',
+  '(^|/)codex( |$)',
+  '(^|/)agy( |$)',
+  '(^|/)opencode( |$)',
+  '(^|/)gemini( |$)',
+  '(^|/)claude( |$)',
+
+  # MCP 서버 (세션마다 생성되는 것들)
+  'mcp-server\.mjs',
+  'mcp/server\.bundle\.mjs',
+  'workspace-mcp',
+  'blender-mcp',
+  'playwright-mcp',
+  'linux-video-editor-mcp',
+  'craft-anything',
+  'wordcraft',
+  'gridcraft',
+  'deckcraft',
+  'pdfcraft',
+  'codex-mcp-router',
+  'gflow-cli',
+  'typecast\.mjs',
+
+  # 개발 서버 / 빌드 워커
+  'wrangler',
+  'workerd',
+  'vite',
+  'esbuild',
+  'run-framework\.mjs',
+  'next dev',
+  'next-server',
+  'tsx',
+  'ts-node',
+  'pnpm (run )?(dev|start)',
+  'serve-[a-z0-9-]+\.mjs',
+  '-m http\.server',
+  'vitest',
+  'jest',
+]
+
+# ── 절대 건드리지 않는 것 ──────────────────────────────────────────
+# targets에 걸려도 여기 걸리면 건너뛴다.
+[protect]
+patterns = [
+  'tailscaled',
+  'systemd',
+  '/usr/lib/',
+  'dockerd',
+  'containerd',
+  'proton\.vpn',
+  'gnome-shell',
+  'ptyxis',
+  'localsearch',
+  'xdg-desktop-portal',
+  'herdr',
+  'orgd',
+  'KakaoTalk',
+  'sublime',
+  'sshd',
+  'dbus-',
+  'pulseaudio|pipewire',
+  'Xwayland',
+
+  # 정상적으로 오래 사는 데몬 (고아처럼 보이는 것이 정상)
+  'app-server --listen',
+  'app-server daemon',
+  'pid-update-loop',
+  'gateway/bin/',
+]

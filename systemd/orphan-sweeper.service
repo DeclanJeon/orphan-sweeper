@@ -1,0 +1,14 @@
+[Unit]
+Description=orphan-sweeper — 방치된 에이전트/개발 서버 잔해 정리
+Documentation=file://@PROJECT@/README.md
+After=default.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=@PROJECT@
+ExecStart=/usr/bin/python3 @PROJECT@/sweeper.py
+TimeoutStartSec=15min
+# 실패해도 다음 타이머에서 다시 시도한다
+SuccessExitStatus=0
+Nice=10
+IOSchedulingClass=idle
