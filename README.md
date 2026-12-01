@@ -181,15 +181,16 @@ snapshot ×3 (6초 간격)
 
 | 파일 | 쓰임 |
 |---|---|
-| `assets/banner.svg` | 배너 원본(벡터) — 텍스트·색을 고칠 때는 이 파일을 수정한다 |
-| `assets/banner.png` | README 상단 배너 (2560×640, SVG를 2배로 렌더링) |
-| `assets/icon.png` | 저장소 아바타·소셜 프리뷰용 512×512 |
-| `assets/icon-small.png` | 128×128 |
+| `assets/banner-ai.webp` | README 상단 배너 (1600×900, 54KB) |
+| `assets/banner-ai.jpg` | 소셜 프리뷰용 1280×720 JPG (GitHub 1MB 제한 안전) |
+| `assets/banner.svg` | 벡터 대체 배너 원본 — 텍스트·색을 코드로 고칠 때 |
+| `assets/banner.png` | 벡터 배너 렌더본 (2560×640) |
+| `assets/icon.png` / `icon-small.png` | 저장소 아이콘 512 / 128 |
 
-배너 PNG 재생성 (SVG 수정 후):
+배너를 바꾸려면 같은 경로의 파일만 교체하면 README는 그대로 동작한다.
+벡터 배너 PNG 재생성 (SVG 수정 후):
 
 ```bash
-# Chrome/Chromium으로 2배 해상도 렌더링 → 2560×640
 printf '<style>html,body{margin:0;background:#0d1116}img{display:block;width:1280px;height:320px}</style><img src="%s">' \
   "$PWD/assets/banner.svg" > /tmp/banner.html
 
