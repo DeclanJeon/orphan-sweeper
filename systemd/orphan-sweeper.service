@@ -8,7 +8,18 @@ Type=oneshot
 WorkingDirectory=@PROJECT@
 ExecStart=/usr/bin/python3 @PROJECT@/sweeper.py
 TimeoutStartSec=15min
-# 실패해도 다음 타이머에서 다시 시도한다
 SuccessExitStatus=0
 Nice=10
 IOSchedulingClass=idle
+
+# 최소 권한 — /proc을 읽고 로그만 쓴다
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+ProtectControlGroups=yes
+ProtectKernelTunables=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryMax=256M
+ReadWritePaths=@PROJECT@/logs

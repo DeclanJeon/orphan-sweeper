@@ -12,6 +12,34 @@ max_kills_per_run = 200       # 규칙이 깨졌을 때 대량 학살 방지용 
 log_dir = "logs"
 log_max_bytes = 1048576       # 로그가 1MB를 넘으면 sweeper.log.1로 회전
 
+notify = true                 # 종료·경고가 있을 때만 데스크톱 알림 (notify-send + DISPLAY 필요)
+swap_warn_pct = 90            # 스왑 사용률이 이 값을 넘으면 경고
+report_until = ""             # 예: "2026-12-08" — 그날까지는 kill 대신 보고만 (도입 초기 안전장치)
+
+# 부모가 살아있지만 아무도 안 보는 tmux 세션의 에이전트도 정리한다.
+# 게이트 6(tty)을 쓸 수 없으므로 "클라이언트 0 + pane_activity 경과 + 샘플 전체 CPU 0"을 대신 요구한다.
+[tmux]
+enabled = true
+idle_hours = 6                # 이 시간 이상 pane 활동이 없어야 대상
+# 무인 세션에서도 **에이전트 세션만** 정리한다.
+# 사용자가 tmux에 직접 띄워 장기간 돌리는 서버(http.server, vite, wrangler …)는
+# 에이전트 잔해와 구분할 수 없으므로 제외하는 편이 안전하다.
+patterns = [
+  '(^|/)pi( |$)',
+  '(^|/)free-pi( |$)',
+  '(^|/)codex( |$)',
+  '(^|/)agy( |$)',
+  '(^|/)opencode( |$)',
+  '(^|/)gemini( |$)',
+  '(^|/)claude( |$)',
+  'mcp-server\.mjs',
+  'mcp/server\.bundle\.mjs',
+  'workspace-mcp',
+  'blender-mcp',
+  'codex-mcp-router',
+  'agy-fast',
+]
+
 [thresholds]
 max_cpu_ratio = 0.01          # 경과 대비 누적 CPU 비율 상한 (1%)
                               # 장기 실행이라 누적이 커도 이 비율을 넘으면 "일하는 중"으로 본다

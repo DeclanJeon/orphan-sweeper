@@ -87,7 +87,9 @@ cd orphan-sweeper
 ```bash
 ./sweeper.py --dry-run        # 보고만 (아무것도 죽이지 않음)
 ./sweeper.py                  # 실제 실행
+./sweeper.py --stats          # 누적 통계 (history.jsonl 집계)
 ./sweeper.py --json           # 기계 판독 출력
+./sweeper.py --no-tmux        # 무인 tmux 세션 정리 끄기
 ./sweeper.py --min-age 10 --min-rss 0   # 임계값 임시 완화
 
 systemctl --user list-timers orphan-sweeper.timer
@@ -95,7 +97,22 @@ journalctl --user -u orphan-sweeper.service -n 50
 ./install.sh --uninstall      # 타이머 제거 (폴더·로그는 유지)
 ```
 
-처음 도입할 때는 `config.toml`의 `mode = "report"`로 1주일 관찰한 뒤 `kill`로 바꾸는 것을 권한다.
+`--stats` 출력 예:
+
+```
+실행 13회 (종료가 발생한 실행 4회)
+  누적 종료 87 프로세스 / 회수 6240MB (스왑 1840MB)
+  마지막 실행: 2026-12-02 00:16:15 — mode=kill, 후보 2개
+
+  날짜        실행  종료  회수
+  2026-12-01    13     0      0MB
+```
+
+처음 도입할 때는 `config.toml`의 `report_until`에 날짜를 넣어 **그날까지 관찰만** 하게 할 수 있다.
+
+```toml
+report_until = "2026-12-08"   # 이 날짜까지는 kill 대신 보고만
+```
 
 ## 설정 — `config.toml`
 
@@ -109,16 +126,42 @@ grace_seconds = 5
 min_rss_mb = 1
 max_kills_per_run = 200
 log_max_bytes = 1048576       # 1MB 넘으면 sweeper.log.1로 회전
+notify = true                 # 종료·경고 시 데스크톱 알림
+swap_warn_pct = 90            # 스왑 사용률이 이 값을 넘으면 경고
+report_until = ""             # "2026-12-08" 처럼 날짜를 넣으면 그날까지 보고만
 
 [thresholds]
 max_cpu_ratio = 0.01          # 경과 대비 누적 CPU 1% 이상이면 "일하는 중"
 
 [targets]  patterns = [...]   # 청소 후보로 볼 명령행
 [protect]  patterns = [...]   # targets에 걸려도 무조건 살려둘 것
+
+[tmux]
+enabled = true
+idle_hours = 6                # cliend 0 + pane 활동이 이 시간 이상 오래됨
+patterns = [...]              # 무인 세션에서도 지울 대상 = 에이전트·MCP만
 ```
 
 바꾼 뒤 재설치할 필요는 없다. 다음 실행부터 적용된다.
 새 도구를 쓰기 시작했는데 그 도구까지 정리된다면 **`[protect]`에 패턴 한 줄 추가**가 가장 빠른 대응이다.
+
+## 무인 tmux 세션 정리 (`[tmux]`)
+
+부모(셸)가 살아있는 세션은 고아가 아니라서 게이트 1로는 잡히지 않는다.
+그래서 별도 모듈이 **“아무도 안 보는 tmux 세션”**만 다르게 판단한다.
+
+| 조건 | 내용 |
+|---|---|
+| `#{session_attached} == 0` | 그 세션에 붙은 tmux 클라이언트가 0명 |
+| `#{pane_activity}` 경과 | `idle_hours`(기본 6시간) 이상 pane 활동 없음 |
+| 샘플 전체 CPU 0 | 진짜로 멈춰 있는지 재확인 |
+| `[tmux] patterns` | **에이전트·MCP만** — 이 목록에 없는 것은 절대 안 건드림 |
+
+tmux 모드에서는 pty가 살아있으므로 게이트 6(tty) 대신 “클라이언트 0명”을 쓴다.
+종료할 때는 **pane의 셀은 살리고 그 안의 에이전트 트리만** 종료해서, pane은 프롬프트로 돌아온다.
+
+`http.server`·`vite`·`wrangler` 처럼 사용자가 일부러 오래 띄워둔 서버는
+에이전트 잔해와 구별할 수 없으므로 무인 세션이라도 **대상에서 제외**한다.
 
 ## 기록
 
@@ -134,32 +177,32 @@ logs/history.jsonl            실행별 요약 (freed_rss_mb / freed_swap_mb 분
 ## 테스트
 
 ```bash
-python3 tests/test_sweeper.py
+python3 tests/test_sweeper.py   # 13항목 — 고아/분류/유휴/멱등성/PID 재사용/로그 회전
+python3 tests/test_gates.py     #  9항목 — 게이트 5·6·7 + 무인 tmux 모듈
 ```
 
-진짜 고아(A) · 고아지만 비대상(B) · 대상이지만 부모 생존(C)을 실제로 만들어
-`dry-run 검출/미검출`, `실제 종료`, `생존`, `멱등성`, `PID 재사용 거부`, `로그 회전` 등
-**13개 항목**을 확인한다. 테스트는 전용 config로 `[targets]`를 테스트 프로세스로만 좁히므로
-실행 중인 실제 시스템 프로세스를 건드리지 않는다.
+`test_sweeper.py`는 진짜 고아(A) · 고아지만 비대상(B) · 대상이지만 부모 생존(C)을 실제로 만들어
+검출/미검출 · 실제 종료 · 생존 · 멱등성 · PID 재사용 거부 · 로그 회전을 확인한다.
+전용 config로 `[targets]`를 테스트 프로세스로만 좁히므로 실행 중인 실제 프로세스를 건드리지 않는다.
+
+`test_gates.py`는 tty·cgroup·ESTABLISHED 게이트를 합성 데이터와 **실제 소켓**으로 검증하고,
+진짜 tmux 세션을 하나 만들어 "무인 세션의 에이전트는 잡고, 같은 pane의 일반 서버는 건너뛰는지" 본다.
 
 ```
-[PASS] dry-run이 A를 후보로 잡음
-[PASS] dry-run이 B를 후보에서 제외
-[PASS] dry-run이 C를 후보에서 제외
-[PASS] 실제 실행이 A를 종료
-[PASS] PID 재사용 감지 시 종료 거부
-[PASS] 1MB 초과 로그 회전
-전체 통과 (13/13)
+[PASS] 게이트5: cgroup .service 는 거부
+[PASS] 게이트7: 연결 후 ESTABLISHED 감지
+[PASS] tmux: 무인 세션의 에이전트를 후보로 잡음
+[PASS] tmux: 일반 서버는 후보에서 제외
+전체 통과 (9/9)
 ```
 
 ## 잡지 못하는 것 (의도된 한계)
 
-- **부모가 살아있는 유휴 세션** — tmux 창에 며칠 붙어 있는 에이전트 세션은 고아가 아니다.
-  이건 창을 닫거나 세션을 종료해야 정리된다. (자동화하려면 "사용자가 안 보는 터미널"을
-  판정해야 하는데 오탐 위험이 커서 넣지 않았다.)
+- **붙어 있는(attached) tmux 세션** 안의 방치된 에이전트 — 누가 보고 있는 세션은 건드리지 않는다.
 - **스왑 즉시 회수** — 프로세스를 종료해도 커널이 스왑을 곧바로 반환하지 않는다.
-  완전히 되돌리려면 `sudo swapoff -a && sudo swapon -a` (root 필요).
-- `--stats` 집계, 데스크톱 알림, 도입 초기 자동 report 모드는 아직 없다.
+  스왑이 `swap_warn_pct`를 넘으면 경고만 남기고, 완전히 되돌리려면 `sudo swapoff -a && sudo swapon -a` (root).
+- **`systemd` 유닛이 관리하는 프로세스** — `Restart=on-failure` 재시작 루프도 게이트 5가 보호하므로 잡지 않는다
+  (그런 것은 `systemctl --user restart`로 직접 고쳐야 한다).
 
 ## 동작 방식
 
@@ -197,6 +240,10 @@ printf '<style>html,body{margin:0;background:#0d1116}img{display:block;width:128
 chrome --headless=new --hide-scrollbars --force-device-scale-factor=2 \
   --window-size=1280,320 --screenshot=assets/banner.png file:///tmp/banner.html
 ```
+
+## 변경 이력
+
+[CHANGELOG.md](CHANGELOG.md) 참고.
 
 ## 라이선스
 
