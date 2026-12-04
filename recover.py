@@ -70,6 +70,8 @@ def scan_agents(cfg: dict) -> list[dict]:
             except OSError:
                 continue
             cg = _read(d / "cgroup").strip().split("\n")[0].partition("::")[2]
+            if cfg.get("skip_service_cgroup", True) and cg.endswith(".service"):
+                continue  # systemd 서비스가 관리하는 세션은 서비스가 재시작한다
             found.append({"agent": kind, "pid": int(d.name), "starttime": st[1], "cwd": cwd,
                           "cgroup": cg, "boot_id": bid, "cmd": cmd[:160]})
             break

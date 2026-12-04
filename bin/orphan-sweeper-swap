@@ -1,0 +1,37 @@
+#!/bin/bash
+# orphan-sweeper-swap — 스왑을 RAM으로 되돌린다 (swapoff -a && swapon -a).
+#
+# root 소유로 /usr/local/sbin 에 설치되어 sudoers 로 이 경로 하나만 허용된다.
+# 인자·환경변수를 신뢰하지 않으며, 실행 직전에 스스로 조건을 재검증한다.
+#   · 가용 RAM >= 스왑 사용량 * 1.5 + 2048MB  이 아니면 아무것도 하지 않는다.
+#   · swapoff 가 실패/시간초과해도 반드시 swapon -a 로 복구한다.
+set -u
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH LC_ALL=C
+
+MEMINFO=/proc/meminfo
+SWAPOFF=swapoff
+SWAPON=swapon
+TIMEOUT_S=300
+
+[ "$#" -eq 0 ] || { echo "인자를 받지 않습니다" >&2; exit 64; }
+
+read -r avail used total < <(awk '
+  /^MemAvailable:/ {a=$2} /^SwapTotal:/ {t=$2} /^SwapFree:/ {f=$2}
+  END {printf "%d %d %d\n", a/1024, (t-f)/1024, t/1024}' "$MEMINFO")
+
+[ "$total" -gt 0 ] || { echo "스왑 없음"; exit 0; }
+[ "$used" -gt 0 ] || { echo "스왑 사용 0MB — 할 일 없음"; exit 0; }
+
+need=$(( used * 3 / 2 + 2048 ))
+if [ "$avail" -lt "$need" ]; then
+  echo "거부: 가용 RAM ${avail}MB < 필요 ${need}MB (스왑 사용 ${used}MB)" >&2
+  exit 75
+fi
+
+echo "swapoff -a (스왑 ${used}MB → RAM, 가용 ${avail}MB)"
+rc=0
+timeout "$TIMEOUT_S" "$SWAPOFF" -a || rc=$?
+"$SWAPON" -a || { echo "경고: swapon -a 실패" >&2; rc=70; }
+[ "$rc" -eq 0 ] && echo "완료" || echo "swapoff 실패 rc=$rc — swapon 으로 복구함" >&2
+exit "$rc"
