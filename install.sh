@@ -58,7 +58,7 @@ if [ "$MODE" = swap ]; then
   rm -f "$TMP"
   log "설치: $WRAPPER_DST (root:root 0755)"
   log "설치: $SUDOERS_DST → $USER_NAME 은 이 경로 하나만 비밀번호 없이 실행"
-  sudo -n "$WRAPPER_DST" --help >/dev/null 2>&1; rc=$?
+  rc=0; sudo -n "$WRAPPER_DST" --help >/dev/null 2>&1 || rc=$?
   [ "$rc" -eq 64 ] && log "검증: 비밀번호 없이 호출 가능 (인자 거부=정상)" || log "검증 실패(rc=$rc) — sudoers 를 확인하세요"
   exit 0
 fi
