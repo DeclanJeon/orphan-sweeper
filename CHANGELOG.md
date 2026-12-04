@@ -1,5 +1,19 @@
 # 변경 이력
 
+## v4 — 2026-12-05
+
+- **`/tmp` 청소 (`tmpclean.py`)** — tmpfs(=RAM)의 오래된 내 파일 삭제. 심볼릭 링크 불추적, 열린 파일(fd·mmap·cwd) 제외,
+  평상시 24h / 사용률 70% 이상이면 2h·큰 파일 우선(60% 미만에서 중단).
+- **에이전트 세션 복구 (`recover.py`)** — 일반 터미널에서 돌던 에이전트(pi·claude·codex·gemini·opencode)를 장부로 추적하고,
+  OOM·비정상 재부팅으로 사라진 세션만 새 터미널에서 이어받음. sweeper가 직접 종료한 세션·정상 종료는 복구하지 않음.
+  재시도 2회 / 쿨다운 30분 / 1회 3개 상한. 5분 주기 `orphan-sweeper-recover.timer`.
+- **스왑 회수 (`swapreclaim.py`, `bin/orphan-sweeper-swap`)** — 사용률·가용 RAM·PSI·쿨다운 조건에서 `swapoff -a && swapon -a`.
+  root 소유 래퍼 + 단일 경로 sudoers(`./install.sh --with-swap`), 래퍼가 조건을 재검증하고 실패 시에도 `swapon`으로 복구.
+- **sweeper 연동** — `--recover-only`, `--no-tmpclean/--no-recover/--no-swap`, `state/` 종료 원장, 새 config 섹션
+  (섹션이 없으면 꺼짐).
+- **유닛 변경** — 서비스에서 `NoNewPrivileges`(sudo 차단)·`PrivateTmp`(/tmp 격리) 제거, `ReadWritePaths`에 `state`·`/tmp` 추가.
+- **README 전면 개편**, 테스트 +43항목(총 65).
+
 ## v3 — 2026-12-01 (P2 보완)
 
 - **무인 tmux 세션 모듈** — 부모(셸)가 살아있어 게이트 1로 잡히지 않던 방치 세션을 정리한다.
