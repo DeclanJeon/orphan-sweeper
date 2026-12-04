@@ -1,0 +1,12 @@
+[Unit]
+Description=orphan-sweeper recover 감시 (5분마다)
+Documentation=file://@PROJECT@/README.md
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=5min
+AccuracySec=30s
+Unit=orphan-sweeper-recover.service
+
+[Install]
+WantedBy=timers.target

@@ -10,6 +10,7 @@ grace_seconds = 5             # SIGTERM 후 SIGKILL까지 대기
 min_rss_mb = 1                # 이보다 작은 프로세스는 무시 (노이즈 제거)
 max_kills_per_run = 200       # 규칙이 깨졌을 때 대량 학살 방지용 상한
 log_dir = "logs"
+state_dir = "state"            # 에이전트 장부·종료 원장·스왑 실행 시각
 log_max_bytes = 1048576       # 로그가 1MB를 넘으면 sweeper.log.1로 회전
 
 notify = true                 # 종료·경고가 있을 때만 데스크톱 알림 (notify-send + DISPLAY 필요)
@@ -130,3 +131,62 @@ patterns = [
   'pid-update-loop',
   'gateway/bin/',
 ]
+
+# ── /tmp 청소 (tmpfs = RAM) ───────────────────────────────────────
+# 내 uid 소유·같은 파일시스템·열려 있지 않은 파일만. 심볼릭 링크는 따라가지 않는다.
+[tmpclean]
+enabled = true
+min_age_hours = 24            # 평상시: mtime·atime이 이보다 오래된 것만
+pressure_pct = 70             # /tmp 사용률이 이 이상이면 압박 모드
+pressure_age_hours = 2        # 압박 모드: 기준을 낮추고 큰 파일부터 지운다
+target_pct = 60               # 압박 모드에서 이 사용률 미만이 되면 중단
+max_removals = 5000
+exclude = []                  # 경로 정규식 — 걸리면 절대 지우지 않음 (예: 'my-cache')
+# protect_names 를 쓰면 기본 보호 목록(tmux-*, .X11-unix, ssh-* ...)을 통째로 대체한다.
+
+# ── 에이전트 세션 복구 ───────────────────────────────────────────
+# 터미널에서 돌던 에이전트가 OOM·비정상 재부팅으로 사라지면 새 터미널에서 이어받는다.
+# sweeper가 직접 종료했거나 사용자가 정상 종료한 세션은 복구하지 않는다.
+[recover]
+enabled = true
+max_retries = 2               # 세션당 재시도 횟수
+cooldown_minutes = 30         # 재시도 간격
+max_per_run = 3               # 한 번에 열 터미널 수 상한
+skip_service_cgroup = true    # systemd 서비스 아래의 에이전트는 서비스가 재시작하므로 제외
+terminal = ["ptyxis", "--new-window", "-d", "{cwd}", "--", "bash", "-lc", "{cmd}; exec bash"]
+
+[recover.agents.pi]
+match = '(^|/)pi( |$)'
+exclude = 'app-server|--mode (rpc|json)|mcp'
+resume = "pi -c"
+
+[recover.agents.claude]
+match = '(^|/)claude( |$)'
+exclude = 'mcp|--print| -p '
+resume = "claude --continue"
+
+[recover.agents.codex]
+match = '(^|/)codex( |$)'
+exclude = 'app-server|mcp|exec '
+resume = "codex resume --last"
+
+[recover.agents.gemini]
+match = '(^|/)gemini( |$)'
+exclude = 'mcp'
+resume = "gemini --resume latest"
+
+[recover.agents.opencode]
+match = '(^|/)opencode( |$)'
+exclude = 'mcp|serve'
+resume = "opencode --continue"
+
+# ── 스왑 회수 ────────────────────────────────────────────────────
+# swapoff -a && swapon -a 를 root 래퍼로 실행한다 (./install.sh --with-swap 로 설치).
+# 래퍼가 없으면 경고만 남긴다.
+[swap]
+enabled = true
+trigger_pct = 30              # 스왑 사용률이 이 이상일 때만
+ram_factor = 1.5              # 가용 RAM >= 스왑 사용량 × 1.5 + headroom_mb
+headroom_mb = 2048
+max_psi = 10.0                # 메모리 압박(PSI some avg10) 상한 %
+cooldown_hours = 6

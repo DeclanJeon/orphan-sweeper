@@ -31,6 +31,12 @@ import tomllib
 from datetime import datetime
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import recover  # noqa: E402
+import swapreclaim  # noqa: E402
+import tmpclean  # noqa: E402
+
 CLK_TCK = os.sysconf("SC_CLK_TCK")
 PROC = Path("/proc")
 DEFAULT_CONFIG = Path(__file__).resolve().parent / "config.toml"
@@ -531,6 +537,37 @@ def print_stats(log_dir: Path) -> int:
     return 0
 
 
+def run_recover_only(cfg: dict, state_dir: Path, log_dir: Path, args) -> int:
+    """5분 타이머용: 에이전트 소멸 감지와 복구만 수행한다."""
+    if args.dry_run:  # 임시 상태 복사본으로 판정만 — 장부·재시도 횟수를 오염시키지 않는다
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            if state_dir.exists():
+                shutil.copytree(state_dir, tmp, dirs_exist_ok=True)
+            res = recover.step(cfg["recover"], Path(tmp), spawn=lambda c, e: False)
+        print("(dry-run: 복구 터미널을 열지 않음)")
+    else:
+        res = recover.step(cfg["recover"], state_dir)
+    log_dir.mkdir(parents=True, exist_ok=True)
+    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    lines = [f"{now} 에이전트 소멸: {g['agent']} pid={g['pid']} {g['cwd']} → {g['reason']}" for g in res.get("gone", [])]
+    lines += [f"{now} 에이전트 복구: {g['agent']} {g['cwd']} 시도{g['attempt']} {'OK' if g['spawned'] else '실패(터미널 없음)'}"
+              for g in res.get("recovered", [])]
+    if lines:
+        with (log_dir / f"sweeper-{now[:10]}.log").open("a", encoding="utf-8") as f:
+            f.write("\n".join(lines) + "\n")
+    if args.json:
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+    else:
+        print(f"recover  감시 {res.get('registered', 0)}개 / 소멸 {len(res.get('gone', []))} / "
+              f"복구 {len(res.get('recovered', []))} / 대기 {res.get('pending', 0)}")
+        for g in res.get("gone", []):
+            print(f"  소멸 {g['agent']} {g['cwd']} → {g['reason']}{' (복구 대상)' if g['abnormal'] else ''}")
+    if res.get("recovered"):
+        notify("orphan-sweeper", f"에이전트 세션 {len(res['recovered'])}개 복구 시도", cfg)
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="방치된 에이전트/개발 서버 잔해 청소")
     ap.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
@@ -542,11 +579,18 @@ def main() -> int:
     ap.add_argument("--stats", action="store_true", help="누적 통계만 출력하고 종료")
     ap.add_argument("--no-tmux", action="store_true", help="tmux 무인 세션 정리 비활성")
     ap.add_argument("--no-notify", action="store_true", help="데스크톱 알림 비활성")
+    ap.add_argument("--no-tmpclean", action="store_true", help="/tmp 청소 비활성")
+    ap.add_argument("--no-recover", action="store_true", help="에이전트 세션 복구 비활성")
+    ap.add_argument("--no-swap", action="store_true", help="스왑 회수 비활성")
+    ap.add_argument("--recover-only", action="store_true", help="세션 복구 감시만 실행(5분 타이머용)")
     args = ap.parse_args()
 
     cfg = tomllib.loads(args.config.read_text(encoding="utf-8"))
     cfg.setdefault("tmux", {})
+    for sec in ("tmpclean", "recover", "swap"):
+        cfg.setdefault(sec, {"enabled": False})  # 섹션이 없으면 꺼 둔다(테스트·구버전 config 안전)
     log_dir = args.config.parent / cfg["general"]["log_dir"]
+    state_dir = args.config.parent / cfg["general"].get("state_dir", "state")
 
     if args.stats:
         return print_stats(log_dir)
@@ -559,6 +603,15 @@ def main() -> int:
         cfg["tmux"]["enabled"] = False
     if args.no_notify:
         cfg["general"]["notify"] = False
+    if args.no_tmpclean:
+        cfg["tmpclean"]["enabled"] = False
+    if args.no_recover:
+        cfg["recover"]["enabled"] = False
+    if args.no_swap:
+        cfg["swap"]["enabled"] = False
+
+    if args.recover_only:
+        return run_recover_only(cfg, state_dir, log_dir, args)
 
     # 모드 결정 + 첫 도입 안전장치(report_until)
     mode = "report" if (args.dry_run or args.report) else cfg["general"]["mode"]
@@ -589,6 +642,8 @@ def main() -> int:
     results = []
     if mode == "kill":
         for c in cands:
+            ids = [c["pid"], *descendants(c["pid"], snaps[-1])]
+            recover.record_kills(state_dir, [(p, snaps[-1][p]["starttime"]) for p in ids if p in snaps[-1]])
             ok, detail = kill_tree(c["pid"], cfg, c.get("starttime"))
             c["killed"] = ok
             c["detail"] = detail
@@ -603,8 +658,14 @@ def main() -> int:
     freed_swap = sum(c["swap_mb"] for c in results if c["killed"])
     freed = freed_rss + freed_swap
 
-    # 메모리·스왑 압박은 별도로 알린다 (도구가 스왑을 직접 비우지는 못한다)
+    # ── 신규 모듈: /tmp 청소 → 세션 복구 감시 → 스왑 회수 ──
+    dry = mode != "kill"
+    tmp_res = tmpclean.clean(cfg["tmpclean"], dry_run=dry)
+    rec_res = recover.step(cfg["recover"], state_dir) if cfg["recover"].get("enabled", True) and not dry else {}
     mem = mem_summary()
+    swap_res = swapreclaim.reclaim(cfg["swap"], mem, state_dir, dry_run=dry) if mem else {}
+    if swap_res.get("attempted"):
+        mem = mem_summary()
     warnings = []
     if force_report:
         warnings.append(f"report_until={armed_until} 기간이라 보고만 수행")
@@ -612,8 +673,10 @@ def main() -> int:
     if mem and mem["swap_used_pct"] >= swap_warn:
         warnings.append(
             f"스왑 {mem['swap_used_pct']}% 사용 ({mem['swap_used_mb']}MB) — "
-            "잔해를 지워도 커널이 안 비우면 sudo swapoff -a && sudo swapon -a 필요"
+            f"자동 회수 결과: {swap_res.get('reason', '-')}"
         )
+    for g in rec_res.get("recovered", []):
+        warnings.append(f"에이전트 세션 복구 시도: {g['agent']} {g['cwd']} ({g['reason']}, {'성공' if g['spawned'] else '터미널 열기 실패'})")
 
     summary = {
         "started": started,
@@ -626,6 +689,9 @@ def main() -> int:
         "freed_rss_mb": round(freed_rss, 1),
         "freed_swap_mb": round(freed_swap, 1),
         "tmux_enabled": bool(cfg["tmux"].get("enabled", False)),
+        "tmpclean": tmp_res,
+        "recover": rec_res,
+        "swap": swap_res,
         "mem": mem,
         "warnings": warnings,
         "items": results,
@@ -654,6 +720,13 @@ def main() -> int:
             f"{started} 요약: 후보 {summary['candidates']} / 종료 {summary['killed']} / "
             f"회수 {summary['freed_mb']}MB (RSS {summary['freed_rss_mb']} + 스왑 {summary['freed_swap_mb']})\n"
         )
+        if tmp_res.get("removed"):
+            f.write(f"{started} /tmp 청소: {tmp_res['removed']}건 / {tmp_res['freed_mb']}MB "
+                    f"({'DRY' if dry else 'DONE'}, 압박={tmp_res['pressure']})\n")
+        if swap_res.get("attempted"):
+            f.write(f"{started} 스왑 회수: ok={swap_res.get('ok')} {swap_res.get('detail', '')}\n")
+        for g in rec_res.get("gone", []):
+            f.write(f"{started} 에이전트 소멸: {g['agent']} pid={g['pid']} {g['cwd']} → {g['reason']}\n")
         for w in warnings:
             f.write(f"{started} 경고: {w}\n")
     with (log_dir / "history.jsonl").open("a", encoding="utf-8") as f:
@@ -674,6 +747,11 @@ def main() -> int:
             print(f"          {c['cmd'][:120]}")
         print(f"  → 종료 {summary['killed']}개 / 회수 {summary['freed_mb']}MB "
               f"(RSS {summary['freed_rss_mb']} + 스왑 {summary['freed_swap_mb']}) / {summary['elapsed_s']}s")
+        if tmp_res.get("removed"):
+            print(f"  /tmp  {'(dry) ' if dry else ''}{tmp_res['removed']}건 / {tmp_res['freed_mb']}MB 정리"
+                  f"{' [압박 모드]' if tmp_res['pressure'] else ''}")
+        if swap_res:
+            print(f"  스왑  {'회수 실행' if swap_res.get('attempted') else '건너뜀'}: {swap_res.get('reason')}")
         for w in warnings:
             print(f"  ⚠️  {w}")
 

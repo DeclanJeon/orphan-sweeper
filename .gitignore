@@ -2,3 +2,4 @@ logs/*.log
 logs/history.jsonl
 __pycache__/
 *.pyc
+state/

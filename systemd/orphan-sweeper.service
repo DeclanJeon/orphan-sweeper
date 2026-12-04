@@ -1,5 +1,5 @@
 [Unit]
-Description=orphan-sweeper — 방치된 에이전트/개발 서버 잔해 정리
+Description=orphan-sweeper — 고아 정리 · /tmp 청소 · 스왑 회수
 Documentation=file://@PROJECT@/README.md
 After=default.target
 
@@ -12,9 +12,8 @@ SuccessExitStatus=0
 Nice=10
 IOSchedulingClass=idle
 
-# 최소 권한 — /proc을 읽고 로그만 쓴다
-NoNewPrivileges=yes
-PrivateTmp=yes
+# 최소 권한 — /proc을 읽고 로그·상태만 쓴다.
+# NoNewPrivileges 는 스왑 회수용 sudo 래퍼를 막고, PrivateTmp 는 /tmp 청소를 무력화하므로 쓰지 않는다.
 ProtectSystem=full
 ProtectControlGroups=yes
 ProtectKernelTunables=yes
@@ -22,4 +21,4 @@ RestrictSUIDSGID=yes
 RestrictNamespaces=yes
 LockPersonality=yes
 MemoryMax=256M
-ReadWritePaths=@PROJECT@/logs
+ReadWritePaths=@PROJECT@/logs @PROJECT@/state /tmp
