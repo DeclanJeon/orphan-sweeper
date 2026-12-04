@@ -10,7 +10,7 @@ enable 스위치가 있고 `--dry-run`/`report_until`을 따른다.
 `/tmp`는 tmpfs(=RAM)이므로 청소가 곧 메모리 확보다.
 - 대상: 내 uid 소유, `/tmp`와 같은 st_dev, `lstat` 기준(심볼릭 링크 불추적). 일반 파일·심볼릭 링크·빈 디렉터리만.
 - 제외: 열려 있는 파일(`/proc/*/fd`·`maps`·`cwd`), 소켓·FIFO·장치, 최상위 보호 이름(`tmux-*`, `.X11-unix`, `ssh-*`, `systemd-*` …), `exclude` 패턴.
-- 평상시: mtime·atime·ctime 모두 `min_age_hours`(24h) 초과.
+- 평상시: mtime·atime 모두 `min_age_hours`(24h) 초과.
 - 압박 시(사용률 ≥ `pressure_pct` 70%): 기준을 `pressure_age_hours`(2h)로 낮추고 큰 파일부터, 사용률이 `target_pct` 60% 미만이 되면 중단.
 - 1회 최대 `max_removals`건. 회수량은 history.jsonl에 기록.
 
