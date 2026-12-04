@@ -17,7 +17,7 @@
   <img src="https://img.shields.io/badge/python-3.11%2B-3776AB" alt="Python 3.11+">
   <img src="https://img.shields.io/badge/platform-linux%20%2B%20systemd-2b343f" alt="Linux + systemd">
   <img src="https://img.shields.io/badge/dependencies-0-3c8f5a" alt="Zero dependencies">
-  <img src="https://img.shields.io/badge/tests-65%20passing-3c8f5a" alt="65 tests">
+  <img src="https://img.shields.io/badge/tests-66%20passing-3c8f5a" alt="66 tests">
   <img src="https://img.shields.io/badge/root-스왑%20래퍼만-2b343f" alt="root only for the swap wrapper">
 </p>
 
@@ -265,7 +265,7 @@ for t in tests/test_*.py; do python3 "$t"; done
 | `test_gates.py` | 9 | 게이트 5·6·7 + 무인 tmux (실제 소켓·tmux 세션) |
 | `test_tmpclean.py` | 14 | 임시 디렉터리: 심볼릭 링크 불추적·열린 파일 보존·압박 모드·dry-run |
 | `test_recover.py` | 15 | OOM/재부팅/sweeper 종료/정상 종료 분류·중복 cwd·재시도·쿨다운·1회 상한·/proc 스캔 |
-| `test_swap.py` | 14 | 판정 로직 + 래퍼(스텁 `swapoff`/`swapon`): 조건 미충족 시 미호출·실패 시 `swapon` 복구 |
+| `test_swap.py` | 15 | 판정 로직 + 래퍼(스텁 `swapoff`/`swapon`): 조건 미충족 시 미호출·실패 시 `swapon` 복구 |
 
 모든 테스트는 임시 디렉터리·합성 데이터·전용 config로 격리되어 실제 프로세스, 실제 `/tmp`, 실제 스왑을 건드리지 않습니다.
 

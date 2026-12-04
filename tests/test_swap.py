@@ -40,6 +40,12 @@ with tempfile.TemporaryDirectory() as sd:
     check("reclaim: 러너 호출·상태 기록", out["attempted"] and out["ok"] and (Path(sd) / "swap.json").exists())
     out = swapreclaim.reclaim(C, MEM, Path(sd), psi=lambda: 0.0, runner=lambda: (calls.append(1) or R()))
     check("reclaim: 쿨다운 때문에 두 번째는 건너뜀", not out["attempted"] and len(calls) == 1)
+    class F:
+        returncode, stdout, stderr = 1, "", "sudo: a password is required"
+
+    with tempfile.TemporaryDirectory() as sd2:
+        out = swapreclaim.reclaim(C, MEM, Path(sd2), psi=lambda: 0.0, runner=lambda: F())
+        check("reclaim: 실패는 쿨다운을 기록하지 않음", out["ok"] is False and not (Path(sd2) / "swap.json").exists())
     out = swapreclaim.reclaim(C, MEM, Path(sd) / "x", dry_run=True, psi=lambda: 0.0, runner=lambda: 1 / 0)
     check("reclaim: dry-run은 실행 안 함", not out["attempted"])
 

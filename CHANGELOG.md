@@ -1,6 +1,6 @@
 # 변경 이력
 
-## v4 — 2026-12-05
+## v4.0.0 — 2026-12-05
 
 - **`/tmp` 청소 (`tmpclean.py`)** — tmpfs(=RAM)의 오래된 내 파일 삭제. 심볼릭 링크 불추적, 열린 파일(fd·mmap·cwd) 제외,
   평상시 24h / 사용률 70% 이상이면 2h·큰 파일 우선(60% 미만에서 중단).
@@ -12,7 +12,8 @@
 - **sweeper 연동** — `--recover-only`, `--no-tmpclean/--no-recover/--no-swap`, `state/` 종료 원장, 새 config 섹션
   (섹션이 없으면 꺼짐).
 - **유닛 변경** — 서비스에서 `NoNewPrivileges`(sudo 차단)·`PrivateTmp`(/tmp 격리) 제거, `ReadWritePaths`에 `state`·`/tmp` 추가.
-- **README 전면 개편**, 테스트 +43항목(총 65).
+- **수정**: 스왑 회수 실패(래퍼 미설치)는 쿨다운을 기록하지 않음.
+- **README 전면 개편**, 테스트 +44항목(총 66).
 
 ## v3 — 2026-12-01 (P2 보완)
 

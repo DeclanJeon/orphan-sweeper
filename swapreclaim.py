@@ -71,6 +71,7 @@ def reclaim(cfg: dict, mem: dict, state_dir: Path, dry_run: bool = False, now: f
             out["reason"] = "sudoers 래퍼 미설치 — ./install.sh --with-swap"
     except (subprocess.SubprocessError, OSError) as e:
         out["ok"], out["detail"] = False, str(e)
-    state_dir.mkdir(parents=True, exist_ok=True)
-    state.write_text(json.dumps({"last_run": now, "ok": out["ok"]}))
+    if out["ok"]:  # 실패(래퍼 미설치 등)는 쿨다운을 걸지 않는다 — 설치 직후 바로 동작해야 함
+        state_dir.mkdir(parents=True, exist_ok=True)
+        state.write_text(json.dumps({"last_run": now, "ok": True}))
     return out
